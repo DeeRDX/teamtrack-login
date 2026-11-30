@@ -114,8 +114,8 @@ const TeamAdministration = () => {
   };
  
   useEffect(() => {
-    fetchTeams();
-    fetchAssets();
+    void fetchTeams();
+    void fetchAssets();
   }, []);
  
   const openAddTeamModal = async () => {

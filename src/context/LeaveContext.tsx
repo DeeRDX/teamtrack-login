@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, useEffect } from "react";
-import { format } from "date-fns";
+import { format, startOfWeek } from "date-fns";
 
 export interface LeaveRow {
   leaveId: string;
@@ -9,12 +9,15 @@ export interface LeaveRow {
 
 interface LeaveContextType {
   leaveHistory: LeaveRow[];
+  weeklyLeaveHistory: LeaveRow[];
+  refreshVersion: number;
   loading: boolean;
   calMonth: number;
   calYear: number;
   setCalMonth: (month: number) => void;
   setCalYear: (year: number) => void;
   fetchLeaveHistory: (type?: string, date?: string) => Promise<void>;
+  fetchWeeklyLeaveHistory: () => Promise<void>;
   submitLeave: (leaveDate: string, leaveType: "Full" | "Half") => Promise<void>;
   deleteLeave: (leaveId: string) => Promise<void>;
 }
@@ -38,6 +41,8 @@ export const LeaveProvider: React.FC<{
   const today = new Date();
 
   const [leaveHistory, setLeaveHistory] = useState<LeaveRow[]>([]);
+  const [weeklyLeaveHistory, setWeeklyLeaveHistory] = useState<LeaveRow[]>([]);
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [loading, setLoading] = useState(false);
   const [calMonth, setCalMonth] = useState(today.getMonth());
   const [calYear, setCalYear] = useState(today.getFullYear());
@@ -75,10 +80,43 @@ export const LeaveProvider: React.FC<{
     [userId]
   );
 
-  // Initial load for the current month
+  const fetchWeeklyLeaveHistory = useCallback(async () => {
+    if (!userId) return;
+    const token = localStorage.getItem("token");
+    if (!token) {
+      console.warn("No auth token found in localStorage.");
+      return;
+    }
+
+    try {
+      const weekStart = format(startOfWeek(new Date(), { weekStartsOn: 1 }), "yyyy-MM-dd");
+      const params = new URLSearchParams({
+        userId: String(userId),
+        type: "week",
+        date: weekStart,
+      });
+      const res = await fetch(`${BASE_URL}/api/leave/list?${params.toString()}`, {
+        method: "GET",
+        headers: {
+          Authorization: `******`,
+          accept: "*/*",
+          "Content-Type": "application/json",
+        },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      const data: LeaveRow[] = Array.isArray(json) ? json : json.data ?? [];
+      setWeeklyLeaveHistory(data);
+    } catch (err) {
+      console.error("Failed to fetch weekly leave history:", err);
+      setWeeklyLeaveHistory([]);
+    }
+  }, [userId]);
+
   useEffect(() => {
-    fetchLeaveHistory();
-  }, [fetchLeaveHistory]);
+    void fetchLeaveHistory();
+    void fetchWeeklyLeaveHistory();
+  }, [fetchLeaveHistory, fetchWeeklyLeaveHistory]);
 
   const submitLeave = useCallback(
     async (leaveDate: string, leaveType: "Full" | "Half") => {
@@ -95,8 +133,10 @@ export const LeaveProvider: React.FC<{
       // Refresh the currently visible month after submit
       const firstDay = format(new Date(calYear, calMonth, 1), "yyyy-MM-dd");
       await fetchLeaveHistory("month", firstDay);
+      await fetchWeeklyLeaveHistory();
+      setRefreshVersion((version) => version + 1);
     },
-    [calMonth, calYear, fetchLeaveHistory]
+    [calMonth, calYear, fetchLeaveHistory, fetchWeeklyLeaveHistory]
   );
 
   const deleteLeave = useCallback(
@@ -114,20 +154,25 @@ export const LeaveProvider: React.FC<{
       setLeaveHistory((prev) => prev.filter((r) => r.leaveId !== leaveId));
       const firstDay = format(new Date(calYear, calMonth, 1), "yyyy-MM-dd");
       await fetchLeaveHistory("month", firstDay);
+      await fetchWeeklyLeaveHistory();
+      setRefreshVersion((version) => version + 1);
     },
-    [calMonth, calYear, fetchLeaveHistory]
+    [calMonth, calYear, fetchLeaveHistory, fetchWeeklyLeaveHistory]
   );
 
   return (
     <LeaveContext.Provider
       value={{
         leaveHistory,
+        weeklyLeaveHistory,
+        refreshVersion,
         loading,
         calMonth,
         calYear,
         setCalMonth,
         setCalYear,
         fetchLeaveHistory,
+        fetchWeeklyLeaveHistory,
         submitLeave,
         deleteLeave,
       }}

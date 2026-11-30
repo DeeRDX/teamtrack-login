@@ -1,6 +1,7 @@
 import axiosInstance from "@/api/axios";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/context/AuthContext";
+import { useLeave } from "@/context/LeaveContext";
 import { useTheme } from "@/context/ThemeContext";
 import { Button } from "@/components/ui/button";
 import {
@@ -66,6 +67,7 @@ interface UserStats {
 
 const DashboardPage = () => {
   const { user, logout } = useAuth();
+  const { weeklyLeaveHistory, refreshVersion: leaveRefreshVersion } = useLeave();
   const { theme, toggleTheme } = useTheme();
   const userAny = user as unknown as Record<string, string> | null;
   const userId = userAny?.userId || null;
@@ -79,8 +81,7 @@ const DashboardPage = () => {
   const [exportType, setExportType] = useState<"week" | "month">("week");
   const [exporting, setExporting] = useState(false);
 
-  useEffect(() => {
-    const fetchStats = async () => {
+  const fetchStats = useCallback(async () => {
       if (!userId) return;
       const token = localStorage.getItem("token");
       if (!token) return;
@@ -103,13 +104,14 @@ const DashboardPage = () => {
         });
       } catch (err) {
         console.error("Failed to fetch user stats:", err);
-      } finally {
-        setStatsLoading(false);
-      }
-    };
-
-    fetchStats();
+    } finally {
+      setStatsLoading(false);
+    }
   }, [userId]);
+
+  useEffect(() => {
+    void fetchStats();
+  }, [fetchStats, leaveRefreshVersion]);
 
   const handleExport = async () => {
     const token = localStorage.getItem("token");
@@ -148,8 +150,20 @@ const DashboardPage = () => {
     }
   };
 
+  const dailyLeaveHours = stats
+    ? stats.dailyHours > 0
+      ? stats.dailyHours
+      : stats.hoursExpectedThisWeek / 5
+    : 0;
+  const weeklyLeaveHours = weeklyLeaveHistory.reduce(
+    (total, leave) => total + (leave.leaveType === "Full" ? dailyLeaveHours : dailyLeaveHours / 2),
+    0
+  );
+  const adjustedWeeklyTarget = stats
+    ? Math.max(0, stats.hoursExpectedThisWeek - weeklyLeaveHours)
+    : 0;
   const remainingWeekly = stats
-    ? Math.max(0, stats.hoursExpectedThisWeek - stats.hoursLoggedThisWeek)
+    ? Math.max(0, adjustedWeeklyTarget - stats.hoursLoggedThisWeek)
     : 0;
 
   const StatCard = ({
@@ -339,7 +353,7 @@ const DashboardPage = () => {
                   iconColor="text-muted-foreground"
                   label="Weekly Logged"
                   value={`${stats?.hoursLoggedThisWeek ?? 0} hours`}
-                  badge={`Target ${stats?.hoursExpectedThisWeek ?? 0}h`}
+                  badge={`Target ${adjustedWeeklyTarget}h`}
                   badgeClass="border border-border text-muted-foreground text-[10px] font-bold uppercase tracking-wide"
                 />
 
@@ -349,7 +363,7 @@ const DashboardPage = () => {
                   iconColor="text-orange-500"
                   label="Remaining Weekly"
                   value={`${remainingWeekly} hours`}
-                  badge={`Target ${stats?.hoursExpectedThisWeek ?? 0}h`}
+                  badge={`Target ${adjustedWeeklyTarget}h`}
                   badgeClass="border border-border text-muted-foreground text-[10px] font-bold uppercase tracking-wide"
                 />
 

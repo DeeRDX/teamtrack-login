@@ -115,7 +115,7 @@ const AssetAdministration = () => {
   };
 
   useEffect(() => {
-    fetchAssets();
+    void fetchAssets();
   }, []);
 
   const ensureDropdownsLoaded = async () => {

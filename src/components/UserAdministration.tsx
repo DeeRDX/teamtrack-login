@@ -170,7 +170,7 @@ const UserAdministration = () => {
   };
 
   useEffect(() => {
-    fetchUsers();
+    void fetchUsers();
   }, []);
 
   // ── Fetch dropdown options when modal opens ────────────────────────────────

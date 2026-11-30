@@ -24,7 +24,7 @@ interface TasksContextType {
   addTask: (task: Omit<Task, "id">) => void;
   updateTask: (id: string, task: Omit<Task, "id">) => Promise<void>;
   deleteTask: (id: string) => Promise<void>;
-  refetchTasks: () => void;
+  refetchTasks: () => Promise<void>;
 }
 
 const TasksContext = createContext<TasksContextType | null>(null);
@@ -90,8 +90,9 @@ export const TasksProvider: React.FC<{
   }, [userId]);
 
   useEffect(() => {
-    fetchTasks();
+    void fetchTasks();
   }, [fetchTasks]);
+
 
   const addTask = useCallback((task: Omit<Task, "id">) => {
     setTasks((prev) => [{ ...task, id: `t${Date.now()}` }, ...prev]);
