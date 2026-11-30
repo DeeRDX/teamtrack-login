@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import axiosInstance from "@/api/axios";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import LogTaskModal from "@/components/LogTaskModal";
+import TeamDailyHoursScatterChart, {
+  type ScatterDotClickPayload,
+} from "@/components/TeamDailyHoursScatterChart";
 import type { Task } from "@/context/TasksContext";
 import {
   Select,
@@ -49,6 +52,11 @@ interface TeamMember {
   taskSummary?: {
     recentTasks: RecentTask[];
   };
+  dailyLogs?: Array<{
+    date: string;
+    hours: number;
+    classification?: string | null;
+  }>;
   hoursSummary?: {
     hoursLoggedThisWeek: number;
     hoursExpectedThisWeek: number;
@@ -75,8 +83,6 @@ const categoryStyles: Record<string, string> = {
   BAU: "bg-amber-50 text-amber-600 border-amber-200",
 };
 
-// hoursExpected already factors in leave days (Full/Half) — computed server-side,
-// so no extra leave math is needed here. Just pick the right range's fields.
 const loggedHoursFor = (m: TeamMember, range: "week" | "month") =>
   range === "week"
     ? m.hoursSummary?.hoursLoggedThisWeek ?? 0
@@ -108,6 +114,17 @@ const utilColor = (v: number) => {
   return "bg-primary";
 };
 
+const toDateKey = (raw: string): string => {
+  if (!raw) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return raw;
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
 const toEditableTask = (task: RecentTask): Task => ({
   id: String(task.taskId),
   mainId: task.mainId ?? "",
@@ -130,11 +147,14 @@ const MyTeam = ({ onTaskSaved }: MyTeamProps) => {
   const [teams, setTeams] = useState<TdhTeamRoster[]>([]);
   const [activeTeamIdx, setActiveTeamIdx] = useState(0);
   const [selected, setSelected] = useState<TeamMember | null>(null);
+  const [selectedDateFilter, setSelectedDateFilter] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [notTdh, setNotTdh] = useState(false);
   const [range, setRange] = useState<"week" | "month">("week");
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [editOpen, setEditOpen] = useState(false);
+
+  const taskDetailsRef = useRef<HTMLDivElement | null>(null);
 
   const fetchTdhTeams = useCallback(async () => {
     setLoading(true);
@@ -195,9 +215,25 @@ const MyTeam = ({ onTaskSaved }: MyTeamProps) => {
 
   const team = teams[activeTeamIdx];
   const members = team?.members ?? [];
-  const totalHours = selected
-    ? (selected.taskSummary?.recentTasks ?? []).reduce((sum, t) => sum + (t.hoursLogged ?? 0), 0)
-    : 0;
+
+  const handleScatterDotClick = (payload: ScatterDotClickPayload) => {
+    const targetMember = members.find((m) => m.userId === payload.userId);
+    if (targetMember) {
+      setSelected(targetMember);
+      setSelectedDateFilter(payload.dateKey);
+      requestAnimationFrame(() => {
+        taskDetailsRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+    }
+  };
+
+  const visibleTasks = selected
+    ? (selected.taskSummary?.recentTasks ?? []).filter((t) =>
+        selectedDateFilter ? toDateKey(t.logDate) === selectedDateFilter : true
+      )
+    : [];
+
+  const totalHours = visibleTasks.reduce((sum, t) => sum + (t.hoursLogged ?? 0), 0);
 
   return (
     <Card>
@@ -220,6 +256,7 @@ const MyTeam = ({ onTaskSaved }: MyTeamProps) => {
                     onClick={() => {
                       setActiveTeamIdx(i);
                       setSelected(t.members[0] ?? null);
+                      setSelectedDateFilter(null);
                     }}
                     className={`rounded-md px-2.5 py-1 text-xs font-medium ${
                       i === activeTeamIdx
@@ -304,7 +341,10 @@ const MyTeam = ({ onTaskSaved }: MyTeamProps) => {
                       {util}%
                     </div>
                     <button
-                      onClick={() => setSelected(m)}
+                      onClick={() => {
+                        setSelected(m);
+                        setSelectedDateFilter(null);
+                      }}
                       className="flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                     >
                       View Tasks <ArrowRight className="h-3 w-3" />
@@ -316,24 +356,58 @@ const MyTeam = ({ onTaskSaved }: MyTeamProps) => {
           </div>
         </div>
 
+        {/* 30-Day Working Hours Scatter Plot */}
+        <TeamDailyHoursScatterChart
+          members={members}
+          targetHours={9}
+          onDotClick={handleScatterDotClick}
+        />
+
         {/* Task Details */}
         {selected && (
-          <div className="mt-5 rounded-lg border border-border bg-card p-5">
-            <div className="mb-4 flex items-center justify-between">
-              <div className="flex items-center gap-2">
+          <div ref={taskDetailsRef} className="mt-5 rounded-lg border border-border bg-card p-5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-sm font-bold text-foreground">
                   Task Details: {selected.fullName}
                 </h3>
                 <span className="rounded-md bg-secondary px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-secondary-foreground">
                   {selected.roleName}
                 </span>
+                {selectedDateFilter && (
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                    Date: {selectedDateFilter}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDateFilter(null)}
+                      className="hover:text-foreground"
+                      title="Show all dates"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                )}
               </div>
-              <button
-                onClick={() => setSelected(null)}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="flex items-center gap-3">
+                {selectedDateFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDateFilter(null)}
+                    className="text-xs font-medium text-primary hover:underline"
+                  >
+                    Show All Dates
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    setSelected(null);
+                    setSelectedDateFilter(null);
+                  }}
+                  className="text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             <div className="overflow-hidden rounded-lg border border-border">
@@ -349,14 +423,16 @@ const MyTeam = ({ onTaskSaved }: MyTeamProps) => {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {(selected.taskSummary?.recentTasks ?? []).length === 0 ? (
+                  {visibleTasks.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
-                        No tasks logged recently.
+                        {selectedDateFilter
+                          ? `No tasks logged on ${selectedDateFilter}.`
+                          : "No tasks logged recently."}
                       </TableCell>
                     </TableRow>
                   ) : (
-                    (selected.taskSummary?.recentTasks ?? []).map((t) => (
+                    visibleTasks.map((t) => (
                       <TableRow key={t.taskId}>
                         <TableCell className="text-xs text-muted-foreground">
                           {new Date(t.logDate).toLocaleDateString("en-US", { month: "short", day: "2-digit" })}
@@ -398,10 +474,12 @@ const MyTeam = ({ onTaskSaved }: MyTeamProps) => {
                   )}
                 </TableBody>
               </Table>
-              {(selected.taskSummary?.recentTasks ?? []).length > 0 && (
+              {visibleTasks.length > 0 && (
                 <div className="flex items-center justify-end gap-2 border-t border-border bg-muted/20 px-4 py-3">
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    Total for {range === "week" ? "week" : "month"}
+                    {selectedDateFilter
+                      ? `Total for ${selectedDateFilter}`
+                      : `Total for ${range === "week" ? "week" : "month"}`}
                   </span>
                   <span className="text-sm font-bold text-foreground">{totalHours.toFixed(1)}h</span>
                 </div>
