@@ -17,6 +17,7 @@ import MyLeaves from "@/components/MyLeaves";
 import UserAdministration from "@/components/UserAdministration";
 import AssetAdministration from "@/components/AssetAdministration";
 import TeamAdministration from "@/components/TeamAdministration";
+import AddRoleDialog from "@/components/AddRoleDialog";
 import DeliveryManagerView from "@/components/DeliveryManagerView";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -48,8 +49,8 @@ import {
   Upload,
   Boxes,
 } from "lucide-react";
-
-
+ 
+ 
 const navItems = [
   { icon: LayoutDashboard, label: "Dashboard", key: "dashboard" },
   { icon: Clock, label: "Timesheet", key: "timesheet" },
@@ -58,10 +59,8 @@ const navItems = [
   { icon: CalendarDays, label: "My Leaves", key: "myleaves" },
   { icon: BarChart3, label: "Reports", key: "reports" },
   { icon: ShieldCheck, label: "Admin", key: "admin" },
-  { icon: Boxes, label: "Asset Admin", key: "assetadmin" },
-  { icon: UsersRound, label: "Team Admin", key: "teamadmin" },
 ];
-
+ 
 interface WeekDayBreakdown {
   date: string;
   dayName: string;
@@ -70,27 +69,27 @@ interface WeekDayBreakdown {
   isLeaveDay: boolean;
   leaveType: string | null;
 }
-
+ 
 interface UserStats {
   managerName: string | null;
   assetName: string;
   assetFunction: string;
   dailyHours: number;
-
+ 
   hoursLoggedToday: number;
-
+ 
   hoursLoggedThisWeek: number;
   hoursExpectedThisWeek: number;
   hoursLoggedThisMonth: number;
   hoursExpectedThisMonth: number;
-
+ 
   totalTasksThisMonth: number;
   totalTasksToday: number;
-
+ 
   totalLeavesThisMonth: number;
   weekBreakdown: WeekDayBreakdown[];
 }
-
+ 
 const DashboardPage = () => {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
@@ -99,14 +98,17 @@ const DashboardPage = () => {
   const userName = userAny?.fullName || userAny?.name || "John";
   const uRole = userAny?.roleName || userAny?.role || "Member";
   const canViewDm = user?.hierarchyLevel === 2;
-
+  const canAccessAdmin = user?.hierarchyLevel === 1;
+ 
   const [logTaskOpen, setLogTaskOpen] = useState(false);
   const [activeView, setActiveView] = useState<string>("dashboard");
+  const [adminMenuOpen, setAdminMenuOpen] = useState(false);
+  const [addRoleOpen, setAddRoleOpen] = useState(false);
   const [stats, setStats] = useState<UserStats | null>(null);
   const [statsLoading, setStatsLoading] = useState(false);
   const [exportType, setExportType] = useState<"week" | "month">("week");
   const [exporting, setExporting] = useState(false);
-
+ 
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importing, setImporting] = useState(false);
@@ -116,18 +118,18 @@ const DashboardPage = () => {
     failureCount: number;
     rows: { rowNumber: number; success: boolean; taskDescription: string; message: string }[];
   } | null>(null);
-
+ 
   const fetchStats = useCallback(async () => {
     if (!userId) return;
     const token = localStorage.getItem("token");
     if (!token) return;
-
+ 
     setStatsLoading(true);
     try {
       const { data } = await axiosInstance.get(`/users/${userId}?range=${exportType}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-
+ 
       setStats({
         managerName: data?.managerName ?? null,
         assetName: data?.assetName ?? "—",
@@ -149,16 +151,16 @@ const DashboardPage = () => {
       setStatsLoading(false);
     }
   }, [userId, exportType]);
-
+ 
   useEffect(() => {
     fetchStats();
   }, [fetchStats]);
-
-
+ 
+ 
   const handleExport = async () => {
     const token = localStorage.getItem("token");
     if (!token) return;
-
+ 
     setExporting(true);
     try {
       const response = await axiosInstance.get(
@@ -168,7 +170,7 @@ const DashboardPage = () => {
     responseType: "blob",
   }
 );
-
+ 
       // Derive filename from Content-Disposition header, or use a default
       const disposition = response.headers["content-disposition"];
       let filename = `tasks-${exportType}.xlsx`;
@@ -176,7 +178,7 @@ const DashboardPage = () => {
         const match = disposition.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/);
         if (match?.[1]) filename = match[1].replace(/['"]/g, "");
       }
-
+ 
       const url = window.URL.createObjectURL(new Blob([response.data]));
       const link = document.createElement("a");
       link.href = url;
@@ -191,13 +193,13 @@ const DashboardPage = () => {
       setExporting(false);
     }
   };
-
+ 
   const openImportModal = () => {
     setImportFile(null);
     setImportResult(null);
     setImportModalOpen(true);
   };
-
+ 
   const handleFilePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = ""; // allow re-selecting the same file later
@@ -205,25 +207,25 @@ const DashboardPage = () => {
     setImportFile(file);
     setImportResult(null);
   };
-
+ 
   const handleConfirmImport = async () => {
     if (!importFile) return;
     const token = localStorage.getItem("token");
     if (!token) return;
-
+ 
     setImporting(true);
     setImportResult(null);
     try {
       const formData = new FormData();
       formData.append("file", importFile);
-
+ 
       const { data } = await axiosInstance.post("/tasks/import", formData, {
         headers: {
           Authorization: `Bearer ${token}`,
           "Content-Type": "multipart/form-data",
         },
       });
-
+ 
       setImportResult(data);
     } catch (err: any) {
       const msg =
@@ -238,9 +240,9 @@ const DashboardPage = () => {
       setImporting(false);
     }
   };
-
+ 
   const isWeek = exportType === "week";
-
+ 
   const currentLogged = stats
     ? isWeek
       ? stats.hoursLoggedThisWeek
@@ -252,14 +254,14 @@ const DashboardPage = () => {
       : stats.hoursExpectedThisMonth
     : 0;
   const remainingCurrent = Math.max(0, currentExpected - currentLogged);
-
+ 
   // Week: count leave days from the week breakdown (Half day = 0.5)
   const leavesThisWeek = (stats?.weekBreakdown ?? []).reduce(
     (sum, d) => sum + (d.isLeaveDay ? (d.leaveType === "Half" ? 0.5 : 1) : 0),
     0,
   );
   const currentLeaves = isWeek ? leavesThisWeek : stats?.totalLeavesThisMonth ?? 0;
-
+ 
   const StatCard = ({
     icon: Icon,
     iconBg,
@@ -299,7 +301,7 @@ const DashboardPage = () => {
       </CardContent>
     </Card>
   );
-
+ 
   return (
     <div className="flex min-h-screen bg-background">
       {/* Sidebar */}
@@ -310,30 +312,86 @@ const DashboardPage = () => {
           </div>
           <span className="text-lg font-bold text-foreground">TeamTrack</span>
         </div>
-
+ 
         <nav className="mt-4 flex-1 px-3">
           <p className="mb-2 px-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">
             Main Menu
           </p>
           <ul className="space-y-1">
-            {navItems.filter((item) => item.key !== "dmview" || canViewDm).map((item) => (
+            {navItems
+              .filter(
+                (item) =>
+                  (item.key !== "dmview" || canViewDm) &&
+                  (item.key !== "admin" || canAccessAdmin),
+              )
+              .map((item) => (
               <li key={item.label}>
-                <button
-                  onClick={() => setActiveView(item.key)}
-                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
-                    activeView === item.key
-                      ? "bg-primary/10 text-primary"
-                      : "text-muted-foreground hover:bg-secondary hover:text-foreground"
-                  }`}
-                >
-                  <item.icon className="h-4 w-4" />
-                  {item.label}
-                </button>
+                {item.key === "admin" ? (
+                  <>
+                    <button
+                      onClick={() => setAdminMenuOpen((isOpen) => !isOpen)}
+                      aria-expanded={adminMenuOpen}
+                      className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                        adminMenuOpen || ["admin", "assetadmin", "teamadmin"].includes(activeView)
+                          ? "bg-primary/10 text-primary"
+                          : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+                      }`}
+                    >
+                      <item.icon className="h-4 w-4" />
+                      {item.label}
+                      <ChevronDown className={`ml-auto h-4 w-4 transition-transform ${adminMenuOpen ? "rotate-180" : ""}`} />
+                    </button>
+                    {adminMenuOpen && (
+                      <ul className="mt-1 space-y-1">
+                        {[
+                          { label: "User Admin", key: "admin", icon: ShieldCheck },
+                          { label: "Asset Admin", key: "assetadmin", icon: Boxes },
+                          { label: "Team Admin", key: "teamadmin", icon: UsersRound },
+                        ].map((subItem) => (
+                          <li key={subItem.key}>
+                            <button
+                              onClick={() => setActiveView(subItem.key)}
+                              className={`flex w-full items-center gap-3 rounded-lg py-2 pl-9 pr-3 text-left text-sm transition-colors ${
+                                activeView === subItem.key
+                                  ? "bg-primary/10 text-primary"
+                                  : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+                              }`}
+                            >
+                              <subItem.icon className="h-4 w-4" />
+                              {subItem.label}
+                            </button>
+                          </li>
+                        ))}
+                        <li>
+                          <button
+                            onClick={() => setAddRoleOpen(true)}
+                            className="flex w-full items-center gap-3 rounded-lg py-2 pl-9 pr-3 text-left text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                          >
+                            <Plus className="h-4 w-4" />
+                            Add New Role
+                          </button>
+                        </li>
+                      </ul>
+                    )}
+                  </>
+                ) : (
+                  <button
+                    onClick={() => setActiveView(item.key)}
+                    className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                      activeView === item.key
+                        ? "bg-primary/10 text-primary"
+                        : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    }`}
+                  >
+                    <item.icon className="h-4 w-4" />
+                    {item.label}
+                  </button>
+                )}
               </li>
             ))}
           </ul>
         </nav>
-
+ 
         <div className="border-t border-border p-4">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
@@ -347,7 +405,7 @@ const DashboardPage = () => {
               <LogOut className="h-4 w-4" />
             </button>
           </div>
-
+ 
           {(stats?.managerName || stats?.assetName) && (
             <div className="mt-3 space-y-1 border-t border-border pt-3">
               {stats?.managerName && (
@@ -364,7 +422,7 @@ const DashboardPage = () => {
           )}
         </div>
       </aside>
-
+ 
       {/* Main Content */}
       <div className="flex flex-1 flex-col overflow-auto">
         <header className="flex items-center justify-between border-b border-border bg-card px-8 py-5">
@@ -384,7 +442,7 @@ const DashboardPage = () => {
                 <Plus className="h-4 w-4" /> Log Task
               </Button>
             )}
-
+ 
             {/* Export controls — only shown on the dashboard view */}
             {activeView === "dashboard" && (
               <>
@@ -400,7 +458,7 @@ const DashboardPage = () => {
                     <SelectItem value="month">This Month</SelectItem>
                   </SelectContent>
                 </Select>
-
+ 
                 <Button
                   size="sm"
                   variant="outline"
@@ -416,7 +474,7 @@ const DashboardPage = () => {
                   )}
                   {exporting ? "Exporting..." : "Export"}
                 </Button>
-
+ 
                 <Button
                   size="sm"
                   variant="outline"
@@ -429,7 +487,7 @@ const DashboardPage = () => {
                 </Button>
               </>
             )}
-
+ 
             <button
               onClick={toggleTheme}
               className="relative ml-1 rounded-lg p-2 text-muted-foreground hover:bg-secondary hover:text-foreground"
@@ -456,7 +514,7 @@ const DashboardPage = () => {
             <AssetAdministration />
           ) : activeView === "teamadmin" ? (
             <TeamAdministration />
-
+ 
           ) : (
             <>
               {/* Stats Cards */}
@@ -474,7 +532,7 @@ const DashboardPage = () => {
                       : "bg-muted text-muted-foreground"
                   }
                 />
-
+ 
                 <StatCard
                   icon={CalendarDays}
                   iconBg="bg-muted"
@@ -484,7 +542,7 @@ const DashboardPage = () => {
                   badge={`Target ${currentExpected}h`}
                   badgeClass="border border-border text-muted-foreground text-[10px] font-bold uppercase tracking-wide"
                 />
-
+ 
                 <StatCard
                   icon={FileText}
                   iconBg="bg-orange-50"
@@ -494,7 +552,7 @@ const DashboardPage = () => {
                   badge={`Target ${currentExpected}h`}
                   badgeClass="border border-border text-muted-foreground text-[10px] font-bold uppercase tracking-wide"
                 />
-
+ 
                 <StatCard
                   icon={CheckCircle2}
                   iconBg="bg-green-50"
@@ -509,7 +567,7 @@ const DashboardPage = () => {
                   badge={`+${stats?.totalTasksToday ?? 0} Today`}
                   badgeClass="bg-green-50 text-green-600"
                 />
-
+ 
                 <StatCard
                   icon={CalendarCheck}
                   iconBg="bg-purple-50"
@@ -527,17 +585,18 @@ const DashboardPage = () => {
                   badgeClass="bg-purple-50 text-purple-600"
                 />
               </div>
-
+ 
               <div className="mb-6">
              <TaskEntriesTable range={exportType} onTaskSaved={fetchStats} />
               </div>
             </>
           )}
         </main>
+        <AddRoleDialog open={addRoleOpen} onOpenChange={setAddRoleOpen} />
       </div>
-
+ 
       <LogTaskModal open={logTaskOpen} onOpenChange={setLogTaskOpen} onSaved={fetchStats} />
-
+ 
       {/* ── Import Modal ─────────────────────────────────────────────────── */}
       <Dialog
         open={importModalOpen}
@@ -555,14 +614,14 @@ const DashboardPage = () => {
               Select an Excel file to import task entries.
             </DialogDescription>
           </DialogHeader>
-
+ 
           {!importResult ? (
             <div className="space-y-4 py-2">
               <p className="text-sm text-muted-foreground">
                 Select the same Excel file format produced by <strong>Export</strong>. Each row
                 becomes a task, using <strong>Actual Start Date</strong> as the log date.
               </p>
-
+ 
               <input
                 type="file"
                 id="import-file-input"
@@ -570,7 +629,7 @@ const DashboardPage = () => {
                 className="hidden"
                 onChange={handleFilePicked}
               />
-
+ 
               <div
                 onClick={() => document.getElementById("import-file-input")?.click()}
                 className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-border p-8 text-center hover:bg-muted/40"
@@ -585,7 +644,7 @@ const DashboardPage = () => {
                   </>
                 )}
               </div>
-
+ 
               <div className="flex justify-end gap-2">
                 <Button
                   variant="outline"
@@ -666,5 +725,6 @@ const DashboardPage = () => {
     </div>
   );
 };
-
+ 
 export default DashboardPage;
+ 
